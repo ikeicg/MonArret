@@ -24,11 +24,10 @@ The Trip Health page for the picked trip, refreshing about every 20 seconds:
 
 - **Trip status:** live (with the age of the position), cancelled, not tracked yet, signal lost, trip finished, or live data unavailable
 - **Your stop:** whether the trip skips the stop you picked
-- **Bus progress:** how many stops away the bus is and which stop it is heading to, or that it has already passed
+- **Bus progress:** how many stops away the bus is and which stop it is heading to, or that it has already passed, plus "stopped for N min" when the bus has sat in one place for 2 minutes or more
 - **Timing:** the scheduled departure next to STM's predicted departure, highlighted only when the bus is about 2 minutes early or 5 or more late
 - **Crowding:** how full the bus is, as STM reports it
 - **Road:** whether the bus is following its scheduled route
-- **Stopped for N min:** how long a bus has sat in one place
 
 ## Architecture
 
@@ -58,7 +57,7 @@ flowchart LR
     zip[STM static GTFS zip] --> loader
 ```
 
-The static schedule is loaded into PostgreSQL once a day and swapped in without downtime. The live feeds are polled every 20 seconds into an in-memory store with one state per running trip, and each request for a page reads that store. The searches behind the picker are answered from a Redis cache and fall back to PostgreSQL.
+The static schedule is loaded into PostgreSQL and swapped in without downtime. The app checks at startup and every night whether a reload is due, and reloads once the current schedule's validity period has ended. The live feeds are polled every 20 seconds into an in-memory store with one state per running trip, and each request for a page reads that store. The searches behind the picker are answered from a Redis cache and fall back to PostgreSQL.
 
 ## Built with
 

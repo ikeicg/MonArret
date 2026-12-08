@@ -4,7 +4,7 @@ A short overview of how MonArret works and the main choices behind it.
 
 ## Two data flows
 
-1. **The static schedule, once a day.** STM publishes its schedule as a GTFS zip. The loader streams it into a staging schema in PostgreSQL, checks row counts and references, then swaps the staging schema in. Reads never see a half-loaded schedule.
+1. **The static schedule, when it expires.** STM publishes its schedule as a GTFS zip that is valid until an end date. The app checks at startup and every night, and reloads once that date has passed. The loader streams it into a staging schema in PostgreSQL, checks row counts and references, then swaps the staging schema in. Reads never see a half-loaded schedule.
 2. **The live feeds, every 20 seconds.** Two STM feeds, vehicle positions and trip updates, are polled into an in-memory store that holds one state per running trip. A request for a trip's health reads that store, runs a handful of small checks over a copy of the state, and returns the result. No database query is involved.
 
 ## Main choices
