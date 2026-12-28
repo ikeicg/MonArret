@@ -85,12 +85,24 @@ public class GtfsStaticLoader implements CommandLineRunner {
     
     @Override
     public void run(String... args) {
-        if (isReloadDue()) execute();
+        loadIfDue("at startup");
     }
 
     @Scheduled(cron = "0 0 0 * * *", zone = "America/Montreal")
     public void scheduledRun() {
-        if (isReloadDue()) execute();
+        loadIfDue("nightly");
+    }
+
+    // A failed load must not take the app down: the schedule already in gtfs_static keeps serving. Rethrown from
+    // run(), the exception would stop Spring Boot's startup, and Docker would restart the app into the same failure.
+    void loadIfDue(String trigger) {
+        if (!isReloadDue()) return;
+        try {
+            execute();
+        } catch (RuntimeException e) {
+            // execute() has already logged the cause with its stack trace
+            log.error("Schedule load {} failed; keeping the current schedule until the next attempt", trigger);
+        }
     }
    
     // Not one transaction on purpose: the download and the staging inserts take minutes. Only the swap is atomic.
