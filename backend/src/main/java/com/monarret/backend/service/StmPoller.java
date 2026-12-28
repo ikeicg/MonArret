@@ -2,6 +2,7 @@ package com.monarret.backend.service;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -39,9 +40,13 @@ public class StmPoller {
     // WebClient's default cap is 256 KB, below the size of the tripUpdates feed.
     static final int MAX_FEED_BYTES = 16 * 1024 * 1024;
 
+    // Feed health follows the arrival of new data, not of responses: a feed that keeps answering with the same
+    // message is as stale as one that does not answer.
     static final int STALE_AFTER_MISSED_CYCLES = 3;
-    private volatile Instant lastVehiclePositionsSuccess;
-    private volatile Instant lastTripUpdatesSuccess;
+    private volatile Instant lastNewVehiclePositions;
+    private volatile Instant lastNewTripUpdates;
+    private final AtomicLong newestVehiclePositionsHeader = new AtomicLong(-1);
+    private final AtomicLong newestTripUpdatesHeader = new AtomicLong(-1);
 
     private final Disposable.Composite polling = Disposables.composite();
 
@@ -74,8 +79,8 @@ public class StmPoller {
             log.warn("A poll interval above {} s leaves too few positions in the 120 s window for the off-route rule",
                     PollProperties.MAX_RECOMMENDED_SECONDS);
         }
-        poll("/vehiclePositions", vehiclePositionSink, this::markVehiclePositionsReceived);
-        poll("/tripUpdates", tripUpdateSink, this::markTripUpdatesReceived);
+        poll("/vehiclePositions", feed -> receivedVehiclePositions(feed, Instant.now()));
+        poll("/tripUpdates", feed -> receivedTripUpdates(feed, Instant.now()));
     }
 
     @PreDestroy
@@ -84,11 +89,28 @@ public class StmPoller {
     }
 
     // One loop per feed, so a failing feed cannot cancel or delay the other.
-    private void poll(String endpoint, Sinks.Many<FeedMessage> sink, Consumer<Instant> markReceived) {
-        polling.add(pollingLoop(endpoint, transitFeedPollInterval, feed -> {
-            sink.tryEmitNext(feed);
-            markReceived.accept(Instant.now());
-        }).subscribe());
+    private void poll(String endpoint, Consumer<FeedMessage> onMessage) {
+        polling.add(pollingLoop(endpoint, transitFeedPollInterval, onMessage).subscribe());
+    }
+
+    // Every message is passed on; LiveStateEngine skips the repeats. Only a newer one counts for feed health.
+    void receivedVehiclePositions(FeedMessage feed, Instant at) {
+        vehiclePositionSink.tryEmitNext(feed);
+        if (isNewData(feed, newestVehiclePositionsHeader)) markNewVehiclePositions(at);
+    }
+
+    void receivedTripUpdates(FeedMessage feed, Instant at) {
+        tripUpdateSink.tryEmitNext(feed);
+        if (isNewData(feed, newestTripUpdatesHeader)) markNewTripUpdates(at);
+    }
+
+    // New when its header timestamp is later than any seen before on this feed. Compared with the previous message,
+    // not with our clock, so a difference between STM's clock and ours cannot raise a false alarm. A message
+    // without a timestamp cannot be told apart from the last one and counts as new, as in LiveStateEngine.
+    static boolean isNewData(FeedMessage feed, AtomicLong newestHeaderTimestamp) {
+        if (!feed.getHeader().hasTimestamp()) return true;
+        long timestamp = feed.getHeader().getTimestamp();
+        return timestamp > newestHeaderTimestamp.getAndAccumulate(timestamp, Math::max);
     }
 
     // At most one fetch at a time: a tick that arrives while the previous fetch is still running is skipped.
@@ -130,25 +152,26 @@ public class StmPoller {
                 });
     }
 
-    // Three missed poll cycles
+    // Three poll cycles without new data
     Duration feedStaleAfter() {
         return transitFeedPollInterval.multipliedBy(STALE_AFTER_MISSED_CYCLES);
     }
 
-    void markVehiclePositionsReceived(Instant at) {
-        lastVehiclePositionsSuccess = at;
+    void markNewVehiclePositions(Instant at) {
+        lastNewVehiclePositions = at;
     }
 
-    void markTripUpdatesReceived(Instant at) {
-        lastTripUpdatesSuccess = at;
+    void markNewTripUpdates(Instant at) {
+        lastNewTripUpdates = at;
     }
 
-    public Instant getLastVehiclePositionsSuccess() {
-        return lastVehiclePositionsSuccess;
+    // When the feed last brought new data, or null before the first message.
+    public Instant getLastNewVehiclePositions() {
+        return lastNewVehiclePositions;
     }
 
-    public Instant getLastTripUpdatesSuccess() {
-        return lastTripUpdatesSuccess;
+    public Instant getLastNewTripUpdates() {
+        return lastNewTripUpdates;
     }
 
     public FeedHealth getFeedHealth() {
@@ -156,8 +179,8 @@ public class StmPoller {
     }
 
     public FeedHealth getFeedHealth(Instant now) {
-        Instant vehicles = lastVehiclePositionsSuccess;
-        Instant updates = lastTripUpdatesSuccess;
+        Instant vehicles = lastNewVehiclePositions;
+        Instant updates = lastNewTripUpdates;
         if (vehicles == null && updates == null) return FeedHealth.STARTING;
         if (vehicles == null || updates == null) return FeedHealth.DOWN;
 

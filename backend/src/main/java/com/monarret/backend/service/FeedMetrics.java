@@ -12,7 +12,7 @@ import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.binder.MeterBinder;
 
-/** Gauges read on demand: the store size, the age of each feed's last successful fetch and the registry's own size. */
+/** Gauges read on demand: the store size, the age of each feed's newest data and the registry's own size. */
 @Component
 public class FeedMetrics implements MeterBinder {
 
@@ -32,14 +32,14 @@ public class FeedMetrics implements MeterBinder {
 		Gauge.builder("metrics.meters", registry, r -> r.getMeters().size())
 				.description("Meters in this registry, to watch against the configured limit")
 				.register(registry);
-		ageGauge(registry, "vehiclePositions", poller::getLastVehiclePositionsSuccess);
-		ageGauge(registry, "tripUpdates", poller::getLastTripUpdatesSuccess);
+		ageGauge(registry, "vehiclePositions", poller::getLastNewVehiclePositions);
+		ageGauge(registry, "tripUpdates", poller::getLastNewTripUpdates);
 	}
 
-	private static void ageGauge(MeterRegistry registry, String feed, Supplier<Instant> lastSuccess) {
+	private static void ageGauge(MeterRegistry registry, String feed, Supplier<Instant> lastNew) {
 		Gauge.builder("feed.age.seconds", () -> {
-			Instant last = lastSuccess.get();
+			Instant last = lastNew.get();
 			return last == null ? Double.NaN : Duration.between(last, Instant.now()).toSeconds();
-		}).description("Seconds since the feed was last fetched successfully").tag("feed", feed).register(registry);
+		}).description("Seconds since the feed last brought new data").tag("feed", feed).register(registry);
 	}
 }

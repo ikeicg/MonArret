@@ -53,8 +53,8 @@ class FeedMetricsTest {
 	}
 
 	@Test
-	void feedAge_countsSecondsSinceTheLastSuccess() {
-		poller.markTripUpdatesReceived(Instant.now().minusSeconds(30));
+	void feedAge_countsSecondsSinceTheLastNewData() {
+		poller.markNewTripUpdates(Instant.now().minusSeconds(30));
 
 		assertThat(registry.get("feed.age.seconds").tag("feed", "tripUpdates").gauge().value())
 				.isGreaterThanOrEqualTo(30);

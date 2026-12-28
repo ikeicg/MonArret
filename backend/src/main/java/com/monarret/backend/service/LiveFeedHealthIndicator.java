@@ -37,8 +37,8 @@ public class LiveFeedHealthIndicator implements HealthIndicator {
 				.withDetail("feed", poller.getFeedHealth(now))
 				.withDetail("activeTrips", store.getActiveTripCount())
 				.withDetail("feedVersion", engine.feedVersion());
-		addAge(health, "vehiclePositionsAgeSeconds", poller.getLastVehiclePositionsSuccess(), now);
-		addAge(health, "tripUpdatesAgeSeconds", poller.getLastTripUpdatesSuccess(), now);
+		addAge(health, "vehiclePositionsAgeSeconds", poller.getLastNewVehiclePositions(), now);
+		addAge(health, "tripUpdatesAgeSeconds", poller.getLastNewTripUpdates(), now);
 		addMillis(health, "lastTripUpdatesIngestMs", engine.lastTripUpdatesIngestMillis());
 		addMillis(health, "lastVehiclePositionsIngestMs", engine.lastVehiclePositionsIngestMillis());
 		addMillis(health, "firstTripUpdatesIngestMs", engine.firstTripUpdatesIngestMillis());
@@ -52,9 +52,9 @@ public class LiveFeedHealthIndicator implements HealthIndicator {
 		}
 	}
 
-	private static void addAge(Health.Builder health, String name, Instant lastSuccess, Instant now) {
-		if (lastSuccess != null) {
-			health.withDetail(name, Duration.between(lastSuccess, now).toSeconds());
+	private static void addAge(Health.Builder health, String name, Instant lastNew, Instant now) {
+		if (lastNew != null) {
+			health.withDetail(name, Duration.between(lastNew, now).toSeconds());
 		}
 	}
 }

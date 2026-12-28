@@ -52,8 +52,8 @@ class LiveFeedHealthIndicatorTest {
 
 	@Test
 	void healthyFeed_reportsAgesStoreSizeAndFeedVersion() {
-		poller.markVehiclePositionsReceived(T0);
-		poller.markTripUpdatesReceived(T0.minusSeconds(5));
+		poller.markNewVehiclePositions(T0);
+		poller.markNewTripUpdates(T0.minusSeconds(5));
 
 		Health health = indicator.health(T0.plusSeconds(20));
 
@@ -81,8 +81,8 @@ class LiveFeedHealthIndicatorTest {
 
 	@Test
 	void staleFeed_isReportedAsDownButTheAppStaysUp() {
-		poller.markVehiclePositionsReceived(T0);
-		poller.markTripUpdatesReceived(T0);
+		poller.markNewVehiclePositions(T0);
+		poller.markNewTripUpdates(T0);
 
 		Health health = indicator.health(T0.plus(poller.feedStaleAfter()).plusSeconds(1));
 
