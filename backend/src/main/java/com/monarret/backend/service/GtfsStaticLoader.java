@@ -141,7 +141,7 @@ public class GtfsStaticLoader implements CommandLineRunner {
         }
     }
 
-	private Path downloadGtfsZip() throws IOException {
+	Path downloadGtfsZip() throws IOException {
         String targetUrl = (overrideUrl != null && !overrideUrl.trim().isEmpty())
             ? overrideUrl
             : DEFAULT_STM_GTFS_URL;
@@ -153,10 +153,13 @@ public class GtfsStaticLoader implements CommandLineRunner {
             restClient.get()
                 .uri(targetUrl)
                 .exchange((request, response) -> {
-                    if (response.getStatusCode().isError()) {
+                    if (!response.getStatusCode().is2xxSuccessful()) {
                         throw new IOException("GTFS download failed with status " + response.getStatusCode());
                     }
                     Files.copy(response.getBody(), zipPath, StandardCopyOption.REPLACE_EXISTING);
+                    if (Files.size(zipPath) == 0) {
+                        throw new IOException("GTFS download was empty");
+                    }
                     return null;
                 });
         } catch (RuntimeException e) {
