@@ -15,6 +15,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.web.client.RestClient;
 
 import com.monarret.backend.repository.AppConfigRepository;
@@ -48,7 +49,8 @@ class GtfsStaticLoaderCacheClearingTest {
 
 	@BeforeEach
 	void setUp() {
-		loader = new GtfsStaticLoader(restClient, jdbcTemplate, appConfigRepository, cacheManager);
+		loader = new GtfsStaticLoader(restClient, jdbcTemplate, appConfigRepository, cacheManager,
+				mock(PlatformTransactionManager.class));
 		lenient().when(cacheManager.getCache("routes")).thenReturn(routes);
 		lenient().when(cacheManager.getCache("route-directions")).thenReturn(routeDirections);
 		lenient().when(cacheManager.getCache("daily-departures")).thenReturn(dailyDepartures);

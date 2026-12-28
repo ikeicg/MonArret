@@ -31,7 +31,8 @@ import org.springframework.boot.CommandLineRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
 
 import com.monarret.backend.entity.Agency;
@@ -61,17 +62,19 @@ public class GtfsStaticLoader implements CommandLineRunner {
     private JdbcTemplate jdbcTemplate;
     private AppConfigRepository appConfigRepository;
     private CacheManager redisCacheManager;
+    private TransactionTemplate transactionTemplate;
 
     @Value("${gtfs.stm.override-url:}")
     private String overrideUrl;
     
     public GtfsStaticLoader(RestClient restClient, JdbcTemplate jdbcTemplate, AppConfigRepository appConfigRepository,
-    		@Qualifier("redisCacheManager") CacheManager redisCacheManager) {
+    		@Qualifier("redisCacheManager") CacheManager redisCacheManager, PlatformTransactionManager transactionManager) {
 		super();
 		this.restClient = restClient;
 		this.jdbcTemplate = jdbcTemplate;
 		this.appConfigRepository = appConfigRepository;
 		this.redisCacheManager = redisCacheManager;
+		this.transactionTemplate = new TransactionTemplate(transactionManager);
 	}
     
     private static final List<String> SEARCH_CACHES = List.of("routes", "route-directions", "daily-departures");
@@ -90,7 +93,7 @@ public class GtfsStaticLoader implements CommandLineRunner {
         if (isReloadDue()) execute();
     }
    
-	@Transactional
+    // Not one transaction on purpose: the download and the staging inserts take minutes. Only the swap is atomic.
     public void execute(String... args) {
         log.info("GTFS static data load started");
         Path zipPath = null;
@@ -603,7 +606,6 @@ public class GtfsStaticLoader implements CommandLineRunner {
         log.info("Staging schema truncation complete");
     }
     
-    @Transactional
     private void persistToStagingWithBatch(Map<String, List<?>> entities, ZipFile zip) throws IOException {
         log.info("Persisting GTFS entities to gtfs_staging with batch updates");
         
@@ -1009,28 +1011,26 @@ public class GtfsStaticLoader implements CommandLineRunner {
     
     // Schema Swap
     
-    @Transactional
-    private void swapStagingToStatic() {
+    // The four statements commit together or not at all: PostgreSQL rolls back schema renames like any other change.
+    // Other connections see the old names until the commit and the new ones after it, never a missing gtfs_static.
+    // A programmatic transaction, because @Transactional on a method called from inside its own class never applies.
+    void swapStagingToStatic() {
         log.info("Swapping gtfs_staging to gtfs_static...");
-        
+
         try {
-            jdbcTemplate.update("DROP SCHEMA IF EXISTS gtfs_static_old CASCADE");
-            jdbcTemplate.update("ALTER SCHEMA gtfs_static RENAME TO gtfs_static_old");
-            jdbcTemplate.update("ALTER SCHEMA gtfs_staging RENAME TO gtfs_static");
-            jdbcTemplate.update("ALTER SCHEMA gtfs_static_old RENAME TO gtfs_staging");
-          
-            log.info("Schema swap completed successfully");
-        } catch (Exception e) {
-            log.error("Schema swap failed, attempting rollback", e);
-            try {
-                jdbcTemplate.update("ALTER SCHEMA gtfs_static_old RENAME TO gtfs_static");
-                log.info("Rollback successful");
-            } catch (Exception rollbackEx) {
-                log.error("Rollback failed", rollbackEx);
-                throw new RuntimeException("Schema swap failed and rollback failed, nawa o", e);
-            }
-            throw new RuntimeException("Schema swap failed", e);
+            transactionTemplate.executeWithoutResult(status -> {
+                jdbcTemplate.update("DROP SCHEMA IF EXISTS gtfs_static_old CASCADE");
+                jdbcTemplate.update("ALTER SCHEMA gtfs_static RENAME TO gtfs_static_old");
+                jdbcTemplate.update("ALTER SCHEMA gtfs_staging RENAME TO gtfs_static");
+                jdbcTemplate.update("ALTER SCHEMA gtfs_static_old RENAME TO gtfs_staging");
+            });
+        } catch (RuntimeException e) {
+            // execute() logs the failure with its stack trace
+            log.error("Schema swap failed and was rolled back; the schemas are unchanged");
+            throw e;
         }
+
+        log.info("Schema swap completed successfully");
     }
     
     // Cached search results come from the old schedule. A Redis failure must not fail a completed swap.

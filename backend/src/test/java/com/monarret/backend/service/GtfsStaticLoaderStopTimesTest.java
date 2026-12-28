@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.lenient;
 
 import java.io.ByteArrayInputStream;
@@ -22,6 +23,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.cache.CacheManager;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.web.client.RestClient;
 
 import com.monarret.backend.repository.AppConfigRepository;
@@ -48,7 +50,8 @@ class GtfsStaticLoaderStopTimesTest {
 
 	@BeforeEach
 	void setUp() {
-		loader = new GtfsStaticLoader(restClient, jdbcTemplate, appConfigRepository, cacheManager);
+		loader = new GtfsStaticLoader(restClient, jdbcTemplate, appConfigRepository, cacheManager,
+				mock(PlatformTransactionManager.class));
 		// the loader reuses one list between inserts, so the size has to be read at call time
 		lenient().doAnswer(call -> {
 			batchSizes.add(((Collection<?>) call.getArgument(1)).size());
