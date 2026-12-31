@@ -1,5 +1,7 @@
 # MonArret
 
+**Live at [monarret.ikeicg.com](https://monarret.ikeicg.com)**
+
 A trip health page for STM bus riders in Montréal. Pick a route and a direction, then a stop and a departure time. MonArret finds that one trip and tells you, in plain language, what is going on with it right now.
 
 It combines what STM's real-time feed states directly with what the system works out by checking live positions against the static schedule and the route geometry. It shows facts, not scores, and it only speaks up when something matters. There is no map. The interface is in English and French.
@@ -33,7 +35,8 @@ The Trip Health page for the picked trip, refreshing about every 20 seconds:
 
 ```mermaid
 flowchart LR
-    rider[Rider's browser] -->|HTTPS| nginx[nginx + Angular app]
+    rider[Rider's browser] -->|HTTPS| cf[Cloudflare]
+    cf -->|HTTPS| nginx[nginx + Angular app]
     nginx -->|/search/ and /trips/| api[Spring Boot API]
 
     subgraph backend[Backend]
@@ -59,11 +62,13 @@ flowchart LR
 
 The static schedule is loaded into PostgreSQL and swapped in without downtime. The app checks at startup and every night whether a reload is due, and reloads once the current schedule's validity period has ended. The live feeds are polled every 20 seconds into an in-memory store with one state per running trip, and each request for a page reads that store. The searches behind the picker are answered from a Redis cache and fall back to PostgreSQL.
 
+It runs on a single Linux server with Docker Compose, behind Cloudflare. nginx is the only container reachable from outside, it accepts connections only from Cloudflare's address ranges, and traffic is encrypted on both legs. The production additions are in [compose.prod.yaml](compose.prod.yaml) and [deploy/nginx/tls.conf](deploy/nginx/tls.conf).
+
 ## Built with
 
 - **Backend:** Java 21, Spring Boot 4 (MVC API, Reactor for the feed pipeline), PostgreSQL with PostGIS, Redis, Caffeine
 - **Frontend:** Angular 22, Transloco (English and French)
-- **Delivery:** nginx, Docker Compose
+- **Delivery:** nginx, Docker Compose, Cloudflare
 
 ## Data
 
