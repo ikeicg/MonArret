@@ -1,0 +1,8 @@
+# Server only, merged on top of compose.yaml (COMPOSE_FILE in the server's .env lists both).
+services:
+  frontend:
+    ports:
+      - "443:443"
+    volumes:
+      - ./deploy/nginx:/etc/nginx/extra:ro
+      - ./certs:/etc/nginx/certs:ro
